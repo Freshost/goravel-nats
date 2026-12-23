@@ -1,3 +1,47 @@
 # Goravel NATS
 
-A Goravel session driver backed by NATS JetStream Key/Value.
+Share Goravel HTTP sessions across application instances using [NATS JetStream KV](https://docs.nats.io/nats-concepts/jetstream/key-value-store). The driver reuses an application-owned NATS connection and keeps Goravel's session middleware, cookies and serialization.
+
+## Install
+
+Requires Go 1.26+, Goravel Framework 1.18 and a JetStream server with file storage. CI uses NATS Server 2.15.4.
+
+```sh
+go get github.com/Freshost/goravel-nats@v0.1.0
+```
+
+In `bootstrap/providers.go`, replace `&session.ServiceProvider{}` with `&goravelnats.ServiceProvider{}` at the same position. Import `github.com/Freshost/goravel-nats` as `goravelnats`. Register the provider only once.
+
+In `config/session.go`, use the following entries in the existing session configuration. Keep your cookie settings. Import the same package and `github.com/nats-io/nats.go`.
+
+```go
+"default": "nats",
+"drivers": map[string]any{
+    "nats": map[string]any{
+        "driver": "custom",
+        "via": goravelnats.Session(func() (*nats.Conn, error) {
+            return sharedNATS()
+        }, "MY_APP_HTTP_SESSIONS"),
+    },
+},
+"lifetime": config.Env("SESSION_LIFETIME", 120),
+"gc_interval": -1,
+```
+
+Replace `sharedNATS()` with your application's connection resolver. The application owns reconnects and shutdown. Choose a separate bucket per application and environment. Use the same bucket and cookie configuration on all replicas. Existing file sessions require a new login.
+
+Keep using [Goravel session middleware](https://www.goravel.dev/the-basics/session.html) and `ctx.Request().Session()`. No controller changes are needed.
+
+## Operations
+
+- The first `app.MakeSession().Driver()` call opens or creates a file-backed bucket with one revision per key. Call it at HTTP startup and handle the error to catch configuration problems before accepting traffic. CLI commands can boot without connecting.
+- Successful saves renew the bucket TTL, in minutes. Changing the lifetime requires a coordinated bucket configuration change. Use persistent storage on the broker.
+- Session IDs are hashed before use as keys. Values contain Goravel's serialized session data. Restrict access to trusted API processes and protect the NATS connection and storage.
+- Each session saves against the revision it read. A concurrent change, logout or expiration can cause `Save()` to return `jetstream.ErrKeyRevisionMismatch`. Reload current state before retrying an application operation. Never retry a stale snapshot as an unconditional write.
+- Goravel's middleware saves after the handler returns. For operations that must confirm persistence before sending a response, check the error from an explicit `Save()`. A broker outage has no local fallback.
+
+## Tests
+
+GitHub Actions runs `go test -v -race ./...` with `NATS_TEST_URL` pointing to an isolated JetStream server. The integration tests create and delete their own buckets. They skip when the variable is unset.
+
+[MIT license](LICENSE)
