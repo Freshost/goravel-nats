@@ -9,6 +9,7 @@ import (
 	"time"
 
 	contracts "github.com/goravel/framework/contracts/foundation"
+	"github.com/goravel/framework/contracts/http"
 	sessions "github.com/goravel/framework/contracts/session"
 	"github.com/goravel/framework/foundation"
 	"github.com/goravel/framework/session"
@@ -90,6 +91,22 @@ func TestSessionProvider(t *testing.T) {
 	if _, err := kv.Get(t.Context(), id); !errors.Is(err, jetstream.ErrKeyNotFound) {
 		t.Fatal("session ID exposed as a key")
 	}
+	before, err := kv.Get(t.Context(), sessionKey(id))
+	check(t, err)
+	check(t, start(id).Save())
+	after, err := kv.Get(t.Context(), sessionKey(id))
+	check(t, err)
+	if before.Revision() != after.Revision() {
+		t.Fatal("unchanged request wrote a new revision")
+	}
+	refresh := &driver{kv: kv, refresh: 5 * time.Minute}
+	data, err := refresh.Read(id)
+	check(t, err)
+	refresh.written = time.Now().Add(-5 * time.Minute)
+	check(t, refresh.Write(id, data))
+	if refresh.revision == before.Revision() {
+		t.Fatal("idle lifetime was not renewed")
+	}
 	d := &driver{kv: kv}
 	remote, err := manager.BuildSession(d, id)
 	check(t, err)
@@ -112,6 +129,7 @@ func TestSessionProvider(t *testing.T) {
 		t.Fatalf("concurrent saves: %v, %v", a, b)
 	}
 	stale := start(id)
+	stale.Put("language", "es")
 	check(t, remote.Regenerate(true))
 	check(t, remote.Save())
 	if err := stale.Save(); !errors.Is(err, jetstream.ErrKeyRevisionMismatch) {
@@ -123,6 +141,7 @@ func TestSessionProvider(t *testing.T) {
 
 	current := start(remote.GetID())
 	late := start(remote.GetID())
+	late.Put("language", "es")
 	if current.Get("user") != "alice" {
 		t.Fatal("rotation lost the login")
 	}
@@ -135,6 +154,11 @@ func TestSessionProvider(t *testing.T) {
 		t.Fatal("logout was undone")
 	}
 	nc.Close()
+	outage := &offlineContext{}
+	StartSession().Handle(outage)
+	if outage.response.status != 503 || !outage.response.aborted {
+		t.Fatal("request was not stopped with HTTP 503")
+	}
 	if _, err := d1.Read(id); err == nil {
 		t.Fatal("closed connection reported a cache miss")
 	}
@@ -176,3 +200,27 @@ func TestExpiryAndConcurrentWrites(t *testing.T) {
 		t.Fatalf("save after expiration: %v", err)
 	}
 }
+
+// Unimplemented methods panic if middleware continues or writes a cookie.
+type offlineContext struct {
+	http.Context
+	response offlineResponse
+}
+
+func (*offlineContext) Request() http.ContextRequest     { return offlineRequest{} }
+func (c *offlineContext) Response() http.ContextResponse { return &c.response }
+
+type offlineRequest struct{ http.ContextRequest }
+
+func (offlineRequest) HasSession() bool                { return false }
+func (offlineRequest) Cookie(string, ...string) string { return strings.Repeat("x", 40) }
+
+type offlineResponse struct {
+	http.ContextResponse
+	http.AbortableResponse
+	status  int
+	aborted bool
+}
+
+func (r *offlineResponse) Json(status int, _ any) http.AbortableResponse { r.status = status; return r }
+func (r *offlineResponse) Abort() error                                  { r.aborted = true; return nil }

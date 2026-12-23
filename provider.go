@@ -46,13 +46,13 @@ func (m *sessionManager) Driver(name ...string) (contracts.Driver, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &driver{kv: kv}, nil
+	return &driver{kv: kv, refresh: min(5*time.Minute, time.Duration(m.minutes)*time.Minute/10)}, nil
 }
 
 // BuildSession also accepts a driver reused by a caller across sessions.
 func (m *sessionManager) BuildSession(d contracts.Driver, id ...string) (contracts.Session, error) {
 	if source, ok := d.(*driver); ok {
-		d = &driver{kv: source.kv}
+		d = &driver{kv: source.kv, refresh: source.refresh}
 	}
 	return m.Manager.BuildSession(d, id...)
 }

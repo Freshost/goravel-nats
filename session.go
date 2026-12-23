@@ -20,6 +20,9 @@ type driver struct {
 	key      string
 	revision uint64
 	readErr  error
+	refresh  time.Duration
+	original string
+	written  time.Time
 }
 
 func (*driver) Open(string, string) error { return nil }
@@ -39,6 +42,7 @@ func (d *driver) Read(id string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	d.key, d.revision = sessionKey(id), 0
+	d.original, d.written = "", time.Time{}
 	entry, err := d.kv.Get(ctx, d.key)
 	if errors.Is(err, jetstream.ErrKeyNotFound) {
 		return "", nil
@@ -49,7 +53,8 @@ func (d *driver) Read(id string) (string, error) {
 		return "", err
 	}
 	d.revision = entry.Revision()
-	return string(entry.Value()), nil
+	d.original, d.written = string(entry.Value()), entry.Created()
+	return d.original, nil
 }
 
 func (d *driver) Write(id, data string) error {
@@ -63,6 +68,10 @@ func (d *driver) Write(id, data string) error {
 	var expected uint64
 	if key == d.key {
 		expected = d.revision
+		// The persisted timestamp coordinates refreshes across all replicas.
+		if age := time.Since(d.written); expected != 0 && data == d.original && age >= 0 && age < d.refresh {
+			return nil
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -72,6 +81,7 @@ func (d *driver) Write(id, data string) error {
 		return err
 	}
 	d.key, d.revision = key, revision
+	d.original, d.written = data, time.Now()
 	return nil
 }
 
@@ -81,5 +91,9 @@ func (d *driver) Destroy(id string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	return d.kv.Delete(ctx, sessionKey(id))
+	key := sessionKey(id)
+	if key == d.key {
+		d.written = time.Time{}
+	}
+	return d.kv.Delete(ctx, key)
 }

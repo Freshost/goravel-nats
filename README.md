@@ -7,7 +7,7 @@ Share Goravel HTTP sessions across application instances using [NATS JetStream K
 Requires Go 1.26+, Goravel Framework 1.18 and a JetStream server with file storage. CI uses NATS Server 2.15.4.
 
 ```sh
-go get github.com/Freshost/goravel-nats@v0.1.0
+go get github.com/Freshost/goravel-nats@v0.2.0
 ```
 
 In `bootstrap/providers.go`, replace `&session.ServiceProvider{}` with `&goravelnats.ServiceProvider{}` at the same position. Import `github.com/Freshost/goravel-nats` as `goravelnats`. Register the provider only once.
@@ -30,15 +30,15 @@ In `config/session.go`, use the following entries in the existing session config
 
 Replace `sharedNATS()` with your application's connection resolver. The application owns reconnects and shutdown. Choose a separate bucket per application and environment. Use the same bucket and cookie configuration on all replicas. Existing file sessions require a new login.
 
-Keep using [Goravel session middleware](https://www.goravel.dev/the-basics/session.html) and `ctx.Request().Session()`. No controller changes are needed.
+Use `goravelnats.StartSession()` on browser routes before authentication, in place of Goravel's default session middleware. A failed store read stops the request with HTTP 503 and leaves the cookie untouched. Missing and expired keys still start anonymous sessions. Keep using [Goravel's session API](https://www.goravel.dev/the-basics/session.html) in controllers.
 
 ## Operations
 
 - The first `app.MakeSession().Driver()` call opens or creates a file-backed bucket with one revision per key. Call it at HTTP startup and handle the error to catch configuration problems before accepting traffic. CLI commands can boot without connecting.
-- Successful saves renew the bucket TTL, in minutes. Changing the lifetime requires a coordinated bucket configuration change. Use persistent storage on the broker.
+- Changes are written immediately on save. Unchanged sessions renew after five minutes or one tenth of the configured lifetime, whichever is shorter. Expiration is measured from the last persisted save, so idle time can be shorter than the cookie lifetime by up to that interval. Changing the lifetime requires a coordinated bucket configuration change. Use persistent storage on the broker.
 - Session IDs are hashed before use as keys. Values contain Goravel's serialized session data. Restrict access to trusted API processes and protect the NATS connection and storage.
 - Each session saves against the revision it read. A concurrent change, logout or expiration can cause `Save()` to return `jetstream.ErrKeyRevisionMismatch`. Reload current state before retrying an application operation. Never retry a stale snapshot as an unconditional write.
-- Goravel's middleware saves after the handler returns. For operations that must confirm persistence before sending a response, check the error from an explicit `Save()`. A broker outage has no local fallback.
+- Session middleware saves after the handler returns. For operations that must confirm persistence before sending a response, check the error from an explicit `Save()`. A broker outage has no local fallback.
 
 ## Tests
 
