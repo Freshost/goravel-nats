@@ -157,8 +157,11 @@ func TestSessionProvider(t *testing.T) {
 	}
 	for _, fail := range []bool{false, true} {
 		ctx := &loginContext{writer: httptest.NewRecorder()}
+		var loginID string
 		ctx.run = func() {
 			response := CommitSession(func(c http.Context) http.Response {
+				check(t, c.Request().Session().Regenerate())
+				loginID = c.Request().Session().GetID()
 				c.Request().Session().Put("user", "bob")
 				c.Response().Writer().Header().Add("Set-Cookie", "remember=test")
 				if fail {
@@ -175,7 +178,7 @@ func TestSessionProvider(t *testing.T) {
 			if ctx.response.status != 503 || len(ctx.writer.Header().Values("Set-Cookie")) != 0 {
 				t.Fatal("unconfirmed login returned success or set a cookie")
 			}
-		} else if ctx.response.status != 200 || start(strings.Repeat("x", 40)).Get("user") != "bob" {
+		} else if ctx.response.status != 200 || start(loginID).Get("user") != "bob" {
 			t.Fatal("committed login not found")
 		}
 	}
