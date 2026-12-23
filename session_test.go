@@ -202,8 +202,10 @@ func TestExpiryAndConcurrentWrites(t *testing.T) {
 }
 
 // Unimplemented methods panic if middleware continues or writes a cookie.
+type requestContext = http.Context
+
 type offlineContext struct {
-	http.Context
+	requestContext
 	response offlineResponse
 }
 
