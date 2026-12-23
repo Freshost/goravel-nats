@@ -3,6 +3,8 @@ package goravelnats
 import (
 	"errors"
 	"fmt"
+	nethttp "net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -153,7 +155,30 @@ func TestSessionProvider(t *testing.T) {
 	if start(remote.GetID()).Has("user") {
 		t.Fatal("logout was undone")
 	}
-	nc.Close()
+	for _, fail := range []bool{false, true} {
+		ctx := &loginContext{writer: httptest.NewRecorder()}
+		ctx.run = func() {
+			response := CommitSession(func(c http.Context) http.Response {
+				c.Request().Session().Put("user", "bob")
+				c.Response().Writer().Header().Add("Set-Cookie", "remember=test")
+				if fail {
+					nc.Close()
+				}
+				return c.Response().Json(200, http.Json{})
+			})(ctx)
+			if response == nil {
+				t.Fatal("missing response")
+			}
+		}
+		StartSession().Handle(ctx)
+		if fail {
+			if ctx.response.status != 503 || len(ctx.writer.Header().Values("Set-Cookie")) != 0 {
+				t.Fatal("unconfirmed login returned success or set a cookie")
+			}
+		} else if ctx.response.status != 200 || start(strings.Repeat("x", 40)).Get("user") != "bob" {
+			t.Fatal("committed login not found")
+		}
+	}
 	outage := &offlineContext{}
 	StartSession().Handle(outage)
 	if outage.response.status != 503 || !outage.response.aborted {
@@ -218,11 +243,38 @@ func (offlineRequest) HasSession() bool                { return false }
 func (offlineRequest) Cookie(string, ...string) string { return strings.Repeat("x", 40) }
 
 type offlineResponse struct {
+	writer nethttp.ResponseWriter
 	http.ContextResponse
 	http.AbortableResponse
 	status  int
 	aborted bool
 }
 
+func (r *offlineResponse) Writer() nethttp.ResponseWriter { return r.writer }
+func (r *offlineResponse) Cookie(c http.Cookie) http.ContextResponse {
+	r.writer.Header().Add("Set-Cookie", c.Name+"="+c.Value)
+	return r
+}
+
 func (r *offlineResponse) Json(status int, _ any) http.AbortableResponse { r.status = status; return r }
 func (r *offlineResponse) Abort() error                                  { r.aborted = true; return nil }
+
+type loginContext struct {
+	offlineContext
+	offlineRequest
+	writer    nethttp.ResponseWriter
+	current   sessions.Session
+	run       func()
+	committed any
+}
+
+func (c *loginContext) Request() http.ContextRequest { return c }
+func (c *loginContext) Response() http.ContextResponse {
+	c.response.writer = c.writer
+	return &c.response
+}
+func (c *loginContext) Session() sessions.Session                         { return c.current }
+func (c *loginContext) SetSession(s sessions.Session) http.ContextRequest { c.current = s; return c }
+func (c *loginContext) Next()                                             { c.run() }
+func (c *loginContext) WithValue(_ any, v any)                            { c.committed = v }
+func (c *loginContext) Value(any) any                                     { return c.committed }

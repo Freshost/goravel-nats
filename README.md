@@ -7,7 +7,7 @@ Share Goravel HTTP sessions across application instances using [NATS JetStream K
 Requires Go 1.26+, Goravel Framework 1.18 and a JetStream server with file storage. CI uses NATS Server 2.15.4.
 
 ```sh
-go get github.com/Freshost/goravel-nats@v0.2.0
+go get github.com/Freshost/goravel-nats@v0.3.0
 ```
 
 In `bootstrap/providers.go`, replace `&session.ServiceProvider{}` with `&goravelnats.ServiceProvider{}` at the same position. Import `github.com/Freshost/goravel-nats` as `goravelnats`. Register the provider only once.
@@ -38,7 +38,7 @@ Use `goravelnats.StartSession()` on browser routes before authentication, in pla
 - Changes are written immediately on save. Unchanged sessions renew after five minutes or one tenth of the configured lifetime, whichever is shorter. Expiration is measured from the last persisted save, so idle time can be shorter than the cookie lifetime by up to that interval. Changing the lifetime requires a coordinated bucket configuration change. Use persistent storage on the broker.
 - Session IDs are hashed before use as keys. Values contain Goravel's serialized session data. Restrict access to trusted API processes and protect the NATS connection and storage.
 - Each session saves against the revision it read. A concurrent change, logout or expiration can cause `Save()` to return `jetstream.ErrKeyRevisionMismatch`. Reload current state before retrying an application operation. Never retry a stale snapshot as an unconditional write.
-- Session middleware saves after the handler returns. For operations that must confirm persistence before sending a response, check the error from an explicit `Save()`. A broker outage has no local fallback.
+- Session middleware saves after the handler returns. For handlers that return a response and require confirmed persistence, register `goravelnats.CommitSession(handler)` inside `StartSession()`. It saves once before rendering. If saving fails, it removes all outgoing `Set-Cookie` headers and returns HTTP 503. Do not use it with streaming handlers or direct response writes. A broker outage has no local fallback.
 
 ## Tests
 
