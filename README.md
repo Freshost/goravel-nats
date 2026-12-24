@@ -63,6 +63,5 @@ pull consumer per queue, named after the queue and filtered to `prefix.name`.
 Register the same job signatures on all consumers. Reuse a task UUID only
 when retrying publication of that task within the deduplication window.
 
-Goravel 1.18 calls Delete even on final handler failure. For broker-managed
-retries, use Receive and call Reservation.Retry on transient errors,
+Goravel 1.18 calls Delete even on final handler failure. Jobs can implement Settlement to check a durable outcome in Delete. Return a positive delay to request broker redelivery or an error to leave the message unacknowledged. For manual consumption, use Receive and call Reservation.Retry on transient errors,
 InProgress for long tasks and Delete only after a durable outcome.

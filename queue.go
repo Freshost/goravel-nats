@@ -55,8 +55,26 @@ type Reservation struct {
 	task    queue.Task
 }
 
-func (r *Reservation) Task() queue.Task                { return r.task }
-func (r *Reservation) Delete() error                   { return r.message.Ack() }
+func (r *Reservation) Task() queue.Task { return r.task }
+
+// Settlement lets a job verify its durable outcome because Goravel calls
+// Delete after both success and failure. An error leaves the delivery unacked.
+type Settlement interface {
+	RedeliveryDelay(queue.Task) (time.Duration, error)
+}
+
+func (r *Reservation) Delete() error {
+	if job, ok := r.task.Job.(Settlement); ok {
+		delay, err := job.RedeliveryDelay(r.task)
+		if err != nil {
+			return err
+		}
+		if delay > 0 {
+			return r.Retry(delay)
+		}
+	}
+	return r.message.Ack()
+}
 func (r *Reservation) Retry(delay time.Duration) error { return r.message.NakWithDelay(delay) }
 func (r *Reservation) InProgress() error               { return r.message.InProgress() }
 
@@ -105,6 +123,9 @@ func (q *Queue) Receive(ctx context.Context, name string, count int) ([]queue.Re
 			}
 			continue
 		}
+		// The broker already waited for this deadline. Goravel sleeps for the
+		// absolute difference even when a deadline is in the past.
+		task.Delay = time.Time{}
 		jobs = append(jobs, &Reservation{message: msg, task: task})
 	}
 	return jobs, batch.Error()

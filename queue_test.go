@@ -15,6 +15,10 @@ type testRegistry struct{ queue.JobStorer }
 
 func (testRegistry) Get(string) (queue.Job, error) { return testJob{}, nil }
 
+type retryJob struct{ testJob }
+
+func (retryJob) RedeliveryDelay(queue.Task) (time.Duration, error) { return 10 * time.Millisecond }
+
 type testJob struct{}
 
 func (testJob) Signature() string   { return "cleanup" }
@@ -58,7 +62,8 @@ func TestQueueRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := job.(*Reservation).Retry(10 * time.Millisecond); err != nil {
+	job.(*Reservation).task.Job = retryJob{}
+	if err := job.Delete(); err != nil {
 		t.Fatal(err)
 	}
 	job, err = q.Pop("cleanup")
