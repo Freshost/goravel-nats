@@ -17,7 +17,7 @@ func (testRegistry) Get(string) (queue.Job, error) { return testJob{}, nil }
 
 type retryJob struct{ testJob }
 
-func (retryJob) RedeliveryDelay(queue.Task) (time.Duration, error) { return 10 * time.Millisecond }
+func (retryJob) RedeliveryDelay(queue.Task) (time.Duration, error) { return 10 * time.Millisecond, nil }
 
 type testJob struct{}
 
