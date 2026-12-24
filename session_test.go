@@ -59,10 +59,18 @@ func TestSessionProvider(t *testing.T) {
 		}},
 	})
 	app := foundation.Setup().WithProviders(func() []contracts.ServiceProvider {
-		return []contracts.ServiceProvider{&ServiceProvider{}}
+		return []contracts.ServiceProvider{&ConnectionProvider{URL: os.Getenv("NATS_TEST_URL")}, &ServiceProvider{}}
 	}).Create()
 	if connected {
 		t.Fatal("boot opened a broker connection")
+	}
+	first, err := Instance(app)
+	check(t, err)
+	defer first.Close()
+	second, err := Instance(app)
+	check(t, err)
+	if first != second || !first.IsConnected() {
+		t.Fatal("expected a shared connected client")
 	}
 	manager := app.MakeSession()
 	if manager != session.SessionFacade {

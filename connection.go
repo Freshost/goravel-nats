@@ -56,6 +56,9 @@ func Instance(app foundation.Application) (*nats.Conn, error) {
 // Connect waits for the initial handshake even when retrying failed connects.
 // Callers outside ConnectionProvider own the returned connection.
 func Connect(parent context.Context, url string, options ...nats.Option) (*nats.Conn, error) {
+	if parent == nil {
+		return nil, errors.New("goravel-nats: application context is required")
+	}
 	if url == "" {
 		return nil, errors.New("goravel-nats: server URL is required")
 	}
