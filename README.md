@@ -45,3 +45,12 @@ Use `goravelnats.StartSession()` on browser routes before authentication, in pla
 GitHub Actions runs `go test -v -race ./...` with `NATS_TEST_URL` pointing to an isolated JetStream server. The integration tests create and delete their own buckets. They skip when the variable is unset.
 
 [MIT license](LICENSE)
+
+## Optional shared connection
+
+Register `&goravelnats.ConnectionProvider{URL: os.Getenv("NATS_URL")}` alongside
+the session provider, or independently in a worker. Resolve the native client
+with `goravelnats.Instance(app)` from the session callback or other services.
+The first resolution waits for a connected client for up to 90 seconds.
+The application drains the shared connection on shutdown. Use the provider's
+`Options` field for native client settings such as the inbox prefix.
