@@ -54,3 +54,15 @@ with `goravelnats.Instance(app)` from the session callback or other services.
 The first resolution waits for a connected client for up to 90 seconds.
 The application drains the shared connection on shutdown. Use the provider's
 `Options` field for native client settings such as the inbox prefix.
+
+## JetStream queues
+
+Use `NewQueue(js, stream, prefix, jobs)` as the custom Goravel queue driver.
+Provision a work queue stream over `prefix.*` and an explicit-ack durable
+pull consumer per queue, named after the queue and filtered to `prefix.name`.
+Register the same job signatures on all consumers. Reuse a task UUID only
+when retrying publication of that task within the deduplication window.
+
+Goravel 1.18 calls Delete even on final handler failure. For broker-managed
+retries, use Receive and call Reservation.Retry on transient errors,
+InProgress for long tasks and Delete only after a durable outcome.
