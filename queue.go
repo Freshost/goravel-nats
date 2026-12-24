@@ -39,15 +39,20 @@ func (q *Queue) Push(task queue.Task, name string) error {
 }
 
 func (q *Queue) Publish(ctx context.Context, task queue.Task, name string) error {
+	_, err := q.PublishWithAck(ctx, task, name)
+	return err
+}
+
+// PublishWithAck exposes the stream sequence for durable outbox reconciliation.
+func (q *Queue) PublishWithAck(ctx context.Context, task queue.Task, name string) (*jetstream.PubAck, error) {
 	if task.Job == nil || task.UUID == "" || name == "" || !queueName.MatchString(name) {
-		return errors.New("invalid queue task")
+		return nil, errors.New("invalid queue task")
 	}
 	payload, err := utils.TaskToJson(task, json.New())
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = q.js.Publish(ctx, q.prefix+"."+name, []byte(payload), jetstream.WithExpectStream(q.stream), jetstream.WithMsgID(name+":"+task.UUID))
-	return err
+	return q.js.Publish(ctx, q.prefix+"."+name, []byte(payload), jetstream.WithExpectStream(q.stream), jetstream.WithMsgID(name+":"+task.UUID))
 }
 
 type Reservation struct {

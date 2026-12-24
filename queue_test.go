@@ -53,10 +53,12 @@ func TestQueueRetry(t *testing.T) {
 	}
 	q := NewQueue(js, name, prefix, testRegistry{})
 	task := queue.Task{UUID: "same", ChainJob: queue.ChainJob{Job: testJob{}, Args: []queue.Arg{{Type: "string", Value: "id"}}}}
-	for range 2 {
-		if err := q.Push(task, "cleanup"); err != nil {
-			t.Fatal(err)
-		}
+	if err := q.Push(task, "cleanup"); err != nil {
+		t.Fatal(err)
+	}
+	ack, err := q.PublishWithAck(ctx, task, "cleanup")
+	if err != nil || !ack.Duplicate || ack.Sequence != 1 {
+		t.Fatalf("duplicate publication: %v %v", ack, err)
 	}
 	job, err := q.Pop("cleanup")
 	if err != nil {
